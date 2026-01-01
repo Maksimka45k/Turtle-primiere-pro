@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Turtle primiere pro</title>
+    <style>
+        :root {
+            --bg-dark: #121212;
+            --panel-bg: #1e1e1e;
+            --accent: #0078d4;
+            --text: #e0e0e0;
+            --border: #333;
+        }
+
+        body {
+            margin: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: var(--bg-dark);
+            color: var(--text);
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        /* Header */
+        header {
+            height: 50px;
+            background: var(--panel-bg);
+            display: flex;
+            align-items: center;
+            padding: 0 20px;
+            border-bottom: 1px solid var(--border);
+            gap: 10px;
+        }
+
+        button {
+            background: var(--accent);
+            color: white;
+            border: none;
+            padding: 8px 15px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 13px;
+        }
+
+        button:hover { opacity: 0.9; }
+        button.export { background: #28a745; margin-left: auto; }
+
+        /* Main Layout */
+        main {
+            display: grid;
+            grid-template-columns: 250px 1fr 300px;
+            flex-grow: 1;
+            overflow: hidden;
+        }
+
+        aside {
+            background: var(--panel-bg);
+            border: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            padding: 10px;
+            gap: 10px;
+            overflow-y: auto;
+        }
+
+        /* Canvas Preview */
+        #preview-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: #000;
+            position: relative;
+        }
+
+        canvas {
+            max-width: 100%;
+            max-height: 100%;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+            background: #000;
+        }
+
+        /* Layers UI */
+        .layer-item {
+            background: #2d2d2d;
+            padding: 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            border: 2px solid transparent;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .layer-item.active { border-color: var(--accent); }
+        .layer-controls { display: flex; gap: 5px; }
+
+        /* Toolbar / Properties */
+        .prop-group { margin-bottom: 15px; }
+        .prop-group label { display: block; font-size: 12px; margin-bottom: 5px; color: #aaa; }
+        input[type="range"] { width: 100%; }
+
+        /* Timeline */
+        footer {
+            height: 180px;
+            background: var(--panel-bg);
+            border-top: 1px solid var(--border);
+            padding: 10px 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .timeline-controls { display: flex; align-items: center; gap: 15px; }
+        #timeline-slider {
+            width: 100%;
+            height: 10px;
+            background: #333;
+            appearance: none;
+            border-radius: 5px;
+            outline: none;
+        }
+        #timeline-slider::-webkit-slider-thumb {
+            appearance: none;
+            width: 15px;
+            height: 15px;
+            background: var(--accent);
+            border-radius: 50%;
+            cursor: pointer;
+        }
+
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+
+<header>
+    <button onclick="document.getElementById('fileInputVideo').click()">+ Видео</button>
+    <button onclick="document.getElementById('fileInputImg').click()">+ Фото</button>
+    <input type="file" id="fileInputVideo" class="hidden" accept="video/*" multiple onchange="addMedia(event, 'video')">
+    <input type="file" id="fileInputImg" class="hidden" accept="image/*" multiple onchange="addMedia(event, 'image')">
+    
+    <div id="playback-time">00:00 / 00:00</div>
+    
+    <button class="export" onclick="exportVideo()">Экспортировать (MP4)</button>
+</header>
+
+<main>
+    <!-- Список слоев -->
+    <aside id="layers-list">
+        <h3 style="margin-top:0">Слои</h3>
+        <div id="layers-container" style="display:flex; flex-direction:column; gap:8px;"></div>
+    </aside>
+
+    <!-- Окно предпросмотра -->
+    <section id="preview-container">
+        <canvas id="mainCanvas"></canvas>
+        <div style="margin-top: 10px; display: flex; gap: 10px;">
+            <button onclick="togglePlay()" id="playBtn">Play</button>
+        </div>
+    </section>
+
+    <!-- Инструменты -->
+    <aside id="properties-panel">
+        <h3 style="margin-top:0">Свойства</h3>
+        <div id="no-selection">Выберите слой</div>
+        <div id="props-ui" class="hidden">
+            <div class="prop-group">
+                <label>Позиция X</label>
+                <input type="range" id="prop-x" min="-500" max="500" oninput="updateProp('x', this.value)">
+            </div>
+            <div class="prop-group">
+                <label>Позиция Y</label>
+                <input type="range" id="prop-y" min="-500" max="500" oninput="updateProp('y', this.value)">
+            </div>
+            <div class="prop-group">
+                <label>Масштаб</label>
+                <input type="range" id="prop-scale" min="0.1" max="3" step="0.01" oninput="updateProp('scale', this.value)">
+            </div>
+            <div class="prop-group">
+                <label>Прозрачность</label>
+                <input type="range" id="prop-opacity" min="0" max="1" step="0.01" oninput="updateProp('opacity', this.value)">
+            </div>
+            <hr style="border:0; border-top:1px solid #333">
+            <div class="prop-group">
+                <label>Время начала (сек)</label>
+                <input type="number" id="prop-start" step="0.1" oninput="updateProp('startTime', this.value)">
+            </div>
+            <div class="prop-group">
+                <label>Время конца (сек)</label>
+                <input type="number" id="prop-end" step="0.1" oninput="updateProp('endTime', this.value)">
+            </div>
+        </div>
+    </aside>
+</main>
+
+<footer>
+    <div class="timeline-controls">
+        <span id="current-time-display">0.00s</span>
+        <input type="range" id="timeline-slider" min="0" max="10" step="0.01" value="0" oninput="seek(this.value)">
+        <span id="total-time-display">0.00s</span>
+    </div>
+    <div style="font-size: 11px; color: #666; text-align: center;">
+        Подсказка: Свойства обрезки влияют на то, когда слой виден на общем таймлайне.
+    </div>
+</footer>
+
+<script>
+    /**
+     * ГЛОБАЛЬНЫЕ ПЕРЕМЕННЫЕ И СОСТОЯНИЕ
+     */
+    const canvas = document.getElementById('mainCanvas');
+    const ctx = canvas.getContext('2d');
+    const layers = [];
+    let selectedLayerIndex = -1;
+    let currentTime = 0;
+    let totalDuration = 5; // По умолчанию 5 секунд, увеличивается с медиа
+    let isPlaying = false;
+    let isExporting = false;
+
+    // Настройка разрешения Canvas (Full HD по умолчанию)
+    canvas.width = 1280;
+    canvas.height = 720;
+
+    /**
+     * ДОБАВЛЕНИЕ МЕДИА
+     */
+    function addMedia(event, type) {
+        const files = event.target.files;
+        for (let file of files) {
+            const url = URL.createObjectURL(file);
+            const layer = {
+                id: Date.now() + Math.random(),
+                name: file.name,
+                type: type,
+                element: null,
+                x: canvas.width / 2,
+                y: canvas.height / 2,
+                scale: 0.5,
+                opacity: 1,
+                startTime: 0,
+                endTime: 5,
+                duration: 5,
+                zIndex: layers.length
+            };
+
+            if (type === 'video') {
+                const video = document.createElement('video');
+                video.src = url;
+                video.muted = true; // Для превью мьютим, чтобы не было эха при рендере
+                video.onloadedmetadata = () => {
+                    layer.duration = video.duration;
+                    layer.endTime = video.duration;
+                    updateTotalDuration();
+                    renderLayersList();
+                };
+                layer.element = video;
+            } else {
+                const img = new Image();
+                img.src = url;
+                layer.element = img;
+                layer.duration = 10; // Фото по умолчанию 10 сек
+                layer.endTime = 10;
+            }
+
+            layers.push(layer);
+            updateTotalDuration();
+            renderLayersList();
+        }
+    }
+
+    function updateTotalDuration() {
+        if (layers.length > 0) {
+            totalDuration = Math.max(...layers.map(l => l.endTime));
+        }
+        document.getElementById('timeline-slider').max = totalDuration;
+        document.getElementById('total-time-display').innerText = totalDuration.toFixed(2) + 's';
+    }
+
+    /**
+     * РЕНДЕРИНГ СПИСКА СЛОЕВ
+     */
+    function renderLayersList() {
+        const container = document.getElementById('layers-container');
+        container.innerHTML = '';
+        
+        // Отображаем слои в обратном порядке Z-Index (верхний слой вверху списка)
+        [...layers].sort((a,b) => b.zIndex - a.zIndex).forEach(layer => {
+            const idx = layers.indexOf(layer);
+            const div = document.createElement('div');
+            div.className = `layer-item ${selectedLayerIndex === idx ? 'active' : ''}`;
+            div.onclick = () => selectLayer(idx);
+            
+            div.innerHTML = `
+                <span style="font-size:12px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; width:120px;">
+                    ${layer.type === 'video' ? '🎬' : '🖼️'} ${layer.name}
+                </span>
+                <div class="layer-controls">
+                    <button onclick="moveLayer(${idx}, 1); event.stopPropagation()" style="padding:2px 5px">↑</button>
+                    <button onclick="moveLayer(${idx}, -1); event.stopPropagation()" style="padding:2px 5px">↓</button>
+                    <button onclick="removeLayer(${idx}); event.stopPropagation()" style="padding:2px 5px; background:red">×</button>
+                </div>
+            `;
+            container.appendChild(div);
+        });
+    }
+
+    function selectLayer(idx) {
+        selectedLayerIndex = idx;
+        const layer = layers[idx];
+        document.getElementById('no-selection').classList.add('hidden');
+        document.getElementById('props-ui').classList.remove('hidden');
+        
+        // Установка значений в панель
+        document.getElementById('prop-x').value = layer.x - canvas.width/2;
+        document.getElementById('prop-y').value = layer.y - canvas.height/2;
+        document.getElementById('prop-scale').value = layer.scale;
+        document.getElementById('prop-opacity').value = layer.opacity;
+        document.getElementById('prop-start').value = layer.startTime;
+        document.getElementById('prop-end').value = layer.endTime;
+        
+        renderLayersList();
+    }
+
+    function updateProp(prop, val) {
+        if (selectedLayerIndex === -1) return;
+        const layer = layers[selectedLayerIndex];
+        const v = parseFloat(val);
+        
+        if (prop === 'x') layer.x = v + canvas.width/2;
+        else if (prop === 'y') layer.y = v + canvas.height/2;
+        else layer[prop] = v;
+        
+        updateTotalDuration();
+    }
+
+    function moveLayer(idx, dir) {
+        if (layers[idx + dir]) {
+            const temp = layers[idx].zIndex;
+            layers[idx].zIndex = layers[idx + dir].zIndex;
+            layers[idx + dir].zIndex = temp;
+            renderLayersList();
+        }
+    }
+
+    function removeLayer(idx) {
+        layers.splice(idx, 1);
+        selectedLayerIndex = -1;
+        document.getElementById('props-ui').classList.add('hidden');
+        document.getElementById('no-selection').classList.remove('hidden');
+        updateTotalDuration();
+        renderLayersList();
+    }
+
+    /**
+     * ГЛАВНЫЙ ЦИКЛ РЕНДЕРИНГА
+     */
+    function mainLoop() {
+        if (isPlaying && !isExporting) {
+            currentTime += 1/60; // Примерно 60fps
+            if (currentTime >= totalDuration) {
+                currentTime = 0;
+            }
+            document.getElementById('timeline-slider').value = currentTime;
+        }
+        
+        drawCanvas();
+        
+        document.getElementById('current-time-display').innerText = currentTime.toFixed(2) + 's';
+        document.getElementById('playback-time').innerText = 
+            `${Math.floor(currentTime)}s / ${Math.floor(totalDuration)}s`;
+
+        requestAnimationFrame(mainLoop);
+    }
+
+    function drawCanvas() {
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Сортируем слои по Z-Index перед отрисовкой
+        const sortedLayers = [...layers].sort((a, b) => a.zIndex - b.zIndex);
+
+        sortedLayers.forEach(layer => {
+            // Проверяем, должен ли слой отображаться в текущее время
+            if (currentTime >= layer.startTime && currentTime <= layer.endTime) {
+                ctx.save();
+                ctx.globalAlpha = layer.opacity;
+                
+                let drawX = layer.x;
+                let drawY = layer.y;
+                let w, h;
+
+                if (layer.type === 'video') {
+                    // Синхронизация видео с таймлайном
+                    const videoOffset = currentTime - layer.startTime;
+                    // Если видео играет, подстраиваем его currentTime
+                    if (Math.abs(layer.element.currentTime - videoOffset) > 0.1) {
+                        layer.element.currentTime = videoOffset;
+                    }
+                    w = layer.element.videoWidth * layer.scale;
+                    h = layer.element.videoHeight * layer.scale;
+                    ctx.drawImage(layer.element, drawX - w/2, drawY - h/2, w, h);
+                } else {
+                    w = layer.element.width * layer.scale;
+                    h = layer.element.height * layer.scale;
+                    ctx.drawImage(layer.element, drawX - w/2, drawY - h/2, w, h);
+                }
+                ctx.restore();
+            }
+        });
+    }
+
+    /**
+     * УПРАВЛЕНИЕ ПРОИГРЫВАНИЕМ
+     */
+    function togglePlay() {
+        isPlaying = !isPlaying;
+        document.getElementById('playBtn').innerText = isPlaying ? 'Pause' : 'Play';
+        
+        layers.forEach(l => {
+            if (l.type === 'video') {
+                if (isPlaying) l.element.play().catch(()=>{}); 
+                else l.element.pause();
+            }
+        });
+    }
+
+    function seek(val) {
+        currentTime = parseFloat(val);
+        drawCanvas();
+    }
+
+    /**
+     * ЛОГИКА ЭКСПОРТА (MediaRecorder)
+     */
+    async function exportVideo() {
+        if (layers.length === 0) return alert('Добавьте хотя бы один слой!');
+        
+        // Подготовка к записи
+        isExporting = true;
+        isPlaying = false;
+        currentTime = 0;
+        
+        // Захват потока из Canvas (30 FPS)
+        const stream = canvas.captureStream(30);
+        
+        // Создаем рекордер. Используем видео кодек VP9/VP8 или H264 если доступно
+        const recorder = new MediaRecorder(stream, {
+            mimeType: 'video/webm;codecs=vp9',
+            videoBitsPerSecond: 5000000 // 5 Mbps
+        });
+
+        const chunks = [];
+        recorder.ondataavailable = e => chunks.push(e.data);
+        
+        recorder.onstop = () => {
+            const blob = new Blob(chunks, { type: 'video/webm' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'my-project.webm'; // В браузерах проще всего сохранять в webm
+            a.click();
+            isExporting = false;
+            alert('Экспорт завершен!');
+        };
+
+        // Начинаем запись
+        recorder.start();
+        console.log('Запись началась...');
+
+        // Проигрываем проект в реальном времени для записи
+        const exportInterval = setInterval(() => {
+            currentTime += 1/30;
+            drawCanvas();
+            
+            if (currentTime >= totalDuration) {
+                clearInterval(exportInterval);
+                recorder.stop();
+            }
+        }, 1000/30);
+    }
+
+    // Запуск приложения
+    requestAnimationFrame(mainLoop);
+</script>
+
+</body>
+</html>
